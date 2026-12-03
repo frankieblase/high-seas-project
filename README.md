@@ -34,7 +34,7 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 
 | Criterion | Source(s) |
 |---|---|
-| Species occurrence and richness | OBIS, GBIF |
+| Species occurrence and richness | OBIS, GBIF, https://www.aquamaps.org/ |
 | Endangered or threatened species | IUCN Red List |
 | Biological productivity (chlorophyll activity) | ASDI, World Ocean Database |
 | Ocean habitats | Ocean+ Habitats |
