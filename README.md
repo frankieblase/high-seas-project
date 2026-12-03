@@ -39,6 +39,7 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 | Biological productivity (chlorophyll activity) | ASDI, World Ocean Database |
 | Ocean habitats | Ocean+ Habitats |
 
+https://high-seas.nrp-nautilus.io/?map=2.39/21.78/-71.42
 Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
 
 ## Main Sources
