@@ -2,7 +2,7 @@
 
 **Opportunities and risks of applying spatial optimization algorithms to BBNJ priorities**
 
----
+------------------------------------------------------------------------
 
 ## Context
 
@@ -14,10 +14,10 @@ The **Biodiversity Beyond National Jurisdiction (BBNJ) Agreement**, which entere
 
 - contain rare or unique ecosystems, habitats or species
 - are important for reproduction, spawning, breeding or migration
-- support endangered or threatened species and habitats
+- support **endangered or threatened species and habitats**
 - are particularly sensitive to human activities
-- have high biological productivity
-- have high species or habitat diversity
+- have high **biological productivity**
+- have high **species or habitat diversity**
 - are relatively undisturbed by human activities
 - are important for maintaining ecological connections between habitats or populations
 - represent important marine ecosystems and habitats
@@ -32,21 +32,29 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 
 ## Data
 
-| Criterion | Source(s) |
-|---|---|
-| Species occurrence and richness | OBIS, GBIF, https://www.aquamaps.org/ |
-| Endangered or threatened species | IUCN Red List |
-| Biological productivity (chlorophyll activity) | ASDI, World Ocean Database |
-| Ocean habitats | Ocean+ Habitats |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| Criterion                                      | Source(s)                                                                                                     |
++================================================+===============================================================================================================+
+| Species occurrence and richness                | [Aquamaps](https://www.aquamaps.org/)                                                                         |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| Endangered or threatened species               | [IUCN Red List](https://www.iucnredlist.org/resources/spatial-data/spatial-data-download)                     |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| Biological productivity (chlorophyll activity) | ASDI, World Ocean Database\                                                                                   |
+|                                                | [**Bio-ORACLE**](https://www.bio-oracle.org/index.php)- assembled satellite-based and *in situ* measured data |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| Ocean habitats                                 | Ocean+ Habitats                                                                                               |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| High Seas locations                            |                                                                                                               |
++------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
 
 https://high-seas.nrp-nautilus.io/?map=2.39/21.78/-71.42
 Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
 
 ## Main Sources
 
-- CBD (2022). *Kunming-Montreal Global Biodiversity Framework*, Decision 15/4. https://www.cbd.int/doc/decisions/cop-15/cop-15-dec-04-en.pdf
-- United Nations (2023). *Agreement under the United Nations Convention on the Law of the Sea on the Conservation and Sustainable Use of Marine Biological Diversity of Areas beyond National Jurisdiction (BBNJ Agreement)*. https://www.un.org/bbnjagreement
-- For the Ocean. *Why 30x30?* https://for-the-ocean.org/why-30x30/
-- *Marine 30x30 Dashboard*. https://for-the-ocean.org/marine-30-30-dashboard
-- *MPAtlas*. https://mpatlas.org/
-- SkyTruth. *30x30 Progress Tracker*. https://30x30.skytruth.org/progress-tracker
+- CBD (2022). *Kunming-Montreal Global Biodiversity Framework*, Decision 15/4. <https://www.cbd.int/doc/decisions/cop-15/cop-15-dec-04-en.pdf>
+- United Nations (2023). *Agreement under the United Nations Convention on the Law of the Sea on the Conservation and Sustainable Use of Marine Biological Diversity of Areas beyond National Jurisdiction (BBNJ Agreement)*. <https://www.un.org/bbnjagreement>
+- For the Ocean. *Why 30x30?* <https://for-the-ocean.org/why-30x30/>
+- *Marine 30x30 Dashboard*. <https://for-the-ocean.org/marine-30-30-dashboard>
+- *MPAtlas*. <https://mpatlas.org/>
+- SkyTruth. *30x30 Progress Tracker*. <https://30x30.skytruth.org/progress-tracker>

@@ -1,0 +1,63 @@
+---
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+## Species Richness Data!
+Check Source here: https://www.aquamaps.org/
+
+```{r}
+
+library(data.table)
+library(terra)
+library(ggplot2)
+library(here)
+
+```
+
+```{r}
+
+# load data
+hspec <- fread(here("get_data", "hcaf_species_native", "hcaf_species_native.csv"))
+
+```
+
+
+
+```{r}
+
+# check data
+head(hspec) 
+length(unique(hspec$SpeciesID)) 
+
+```
+
+```{r}
+
+# Map one species
+sp_id <- ("W-Mer-150514")
+sp <- hspec[SpeciesID == sp_id]
+
+# plot
+ggplot(sp, aes(CenterLong, CenterLat, fill = Probability)) +
+geom_tile() + borders("world", fill = "grey80", colour = NA) +
+coord_quickmap() + scale_fill_viridis_c() + labs(title = sp_id)
+
+
+```
+
+```{r}
+# Map species richness 
+rich <- hspec[, .(N = sum(Probability >= 0.5)), by = .(CenterLat, CenterLong)]
+
+# Export data
+richness <- rast(rich[, .(CenterLong, CenterLat, N)], type = "xyz", crs = "EPSG:4326")                                # quick check
+writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
+
+# Plot data
+ggplot(rich, aes(CenterLong, CenterLat, fill = N)) + geom_tile() +
+borders("world", fill = "grey80", colour = NA) + coord_quickmap() +
+scale_fill_viridis_c() + labs(title = "Species richness", fill = "No.
+species")
+```
