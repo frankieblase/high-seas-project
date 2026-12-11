@@ -31,21 +31,15 @@ By varying the prioritization criteria and weights, we will compare different sc
 Lastly, we will critically discuss where blind spots and injustices could arise from the available data and the optimization algorithm when they are applied in the context of ocean conservation.
 
 ## Data
+## Data
 
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
-| Criterion                                      | Source(s)                                                                                                     |
-+================================================+===============================================================================================================+
-| Species occurrence and richness                | [Aquamaps](https://www.aquamaps.org/)                                                                         |
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
-| Endangered or threatened species               | [IUCN Red List](https://www.iucnredlist.org/resources/spatial-data/spatial-data-download)                     |
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
-| Biological productivity (chlorophyll activity) | ASDI, World Ocean Database\                                                                                   |
-|                                                | [**Bio-ORACLE**](https://www.bio-oracle.org/index.php)- assembled satellite-based and *in situ* measured data |
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
-| Ocean habitats                                 | Ocean+ Habitats                                                                                               |
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
-| High Seas locations                            |                                                                                                               |
-+------------------------------------------------+---------------------------------------------------------------------------------------------------------------+
+| Criterion | Source(s) |
+|---|---|
+| Species occurrence and richness | [AquaMaps](https://www.aquamaps.org/) |
+| Endangered or threatened species | [IUCN Red List](https://www.iucnredlist.org/resources/spatial-data-download) |
+| Biological productivity (phytoplankton biomass) | [Bio-ORACLE](https://www.bio-oracle.org/index.php): assembled satellite-based and in situ measured data |
+| Ocean habitats | Ocean+ Habitats |
+| High seas locations | TBD |
 
 https://high-seas.nrp-nautilus.io/?map=2.39/21.78/-71.42
 Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
