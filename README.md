@@ -31,7 +31,6 @@ By varying the prioritization criteria and weights, we will compare different sc
 Lastly, we will critically discuss where blind spots and injustices could arise from the available data and the optimization algorithm when they are applied in the context of ocean conservation.
 
 ## Data
-## Data
 
 | Criterion | Source(s) |
 |---|---|
@@ -41,7 +40,7 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 | Ocean habitats | Ocean+ Habitats |
 | High seas locations | TBD |
 
-https://high-seas.nrp-nautilus.io/?map=2.39/21.78/-71.42
+
 Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
 
 ## Main Sources
