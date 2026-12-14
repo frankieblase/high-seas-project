@@ -1,0 +1,45 @@
+---
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+## BIO ORACLE DATA
+
+See Source here: https://www.bio-oracle.org/index.php
+
+```{r}
+#| label: setup
+
+library(data.table)
+library(terra)
+library(ggplot2)
+library(here)
+
+```
+
+```{r}
+#| label: get-data
+
+
+# load data
+primary_prod <- rast("biological_productivity/phyc_baseline_2000_2020.nc")
+```
+
+```{r}
+#| label: check-data
+
+# check data
+primary_prod                 # how many layers? which CRS and extent?
+names(primary_prod)          # if there's more than one layer, pick the mean below
+plot(primary_prod)
+
+```
+
+```{r}
+#| label: export-data
+
+# Export data
+writeRaster(primary_prod, here("data", "productivity.tif"), overwrite = TRUE)
+
+```

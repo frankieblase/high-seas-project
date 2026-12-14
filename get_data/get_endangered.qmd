@@ -1,0 +1,57 @@
+---
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+## Check Data!
+
+```{r}
+#| label: setup
+
+library(data.table)
+library(terra)
+library(ggplot2)
+
+```
+
+```{r}
+#| label: get-data
+
+
+# load data
+# WAITING FOR PENDING IUCN DATA REQUEST
+
+```
+
+
+
+```{r}
+#| label: check-data
+
+# check data
+
+```
+
+```{r}
+#| label: adjust-data
+
+# Map one x
+
+# plot
+
+
+
+```
+
+```{r}
+#| label: export-data
+
+# Map 
+
+# Export data
+
+
+# Plot data
+
+```
