@@ -4,16 +4,25 @@ editor:
     wrap: 72
 ---
 
-## BIO ORACLE DATA
+## BIO ORACLE PRODUCTIVITY DATA!
 
 See Source here: https://www.bio-oracle.org/index.php
+
+## 1. Load Data
+
+**What?** Mean total phytoplankton (phytoplankton biomass), surface
+layer, decade 2010–2020, in mmol m⁻³
+
+**CRS?** lon/lat WGS 84, 0.05° cells
+
+**Target Grid?** Mollweide, 100 km x 100 km
+
+**Aggregation method?** average
 
 ```{r}
 #| label: setup
 
-library(data.table)
 library(terra)
-library(ggplot2)
 library(here)
 
 ```
@@ -21,25 +30,65 @@ library(here)
 ```{r}
 #| label: get-data
 
-
-# load data
-primary_prod <- rast("biological_productivity/phyc_baseline_2000_2020.nc")
+primary_prod <- rast(here("get_data", "biological_productivity", "phyc_baseline_2000_2020.nc"))
 ```
+
+## 2. Inspect Data
 
 ```{r}
 #| label: check-data
 
-# check data
-primary_prod                 # how many layers? which CRS and extent?
-names(primary_prod)          # if there's more than one layer, pick the mean below
-plot(primary_prod)
+primary_prod                
+names(primary_prod)     
+
+# visualize raw data 
+plot(primary_prod, main = "Phytoplankton biomass (raw)")
+
+# Data has large min of -9999...
+global(primary_prod, c("min", "max"), na.rm = TRUE)
+
+# Set the fill value (-9999.9) and any other negatives to NA
+primary_prod <- classify(primary_prod, cbind(-Inf, 0, NA), right = FALSE)
+
+plot(primary_prod, main = "Phytoplankton biomass (raw)")
 
 ```
+
+## 
+
+```{r}
+#| label: plot-raw-data
+
+```
+
+## 3. Set Data Format for Analysis
+
+```{r}
+#| label: format-data
+
+# Create target grid
+template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
+                 res = 100000, crs = "ESRI:54009")
+
+# Get high seas polygon and project it to the target CRS
+high_seas <- vect(here("get_data", "high_seas", "World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
+high_seas <- project(high_seas, crs(template))
+
+# Project onto target grid
+primary_prod <- project(primary_prod, template, method = "average")
+names(primary_prod) <- "productivity"
+plot(primary_prod, main = "Productivity (all ocean)")
+
+# Clip to the high seas
+primary_prod <- mask(primary_prod, high_seas)
+plot(primary_prod, main = "Productivity (high seas)")
+
+```
+
+## 4. Export Data
 
 ```{r}
 #| label: export-data
 
-# Export data
 writeRaster(primary_prod, here("data", "productivity.tif"), overwrite = TRUE)
-
 ```

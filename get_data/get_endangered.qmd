@@ -4,54 +4,131 @@ editor:
     wrap: 72
 ---
 
-## Check Data!
+# IUCN Endangered Species Data!
+
+*Check Source here: <https://www.aquamaps.org/>*
+
+## 1. Load Data
+
+**What?** Spatial Vector of range Polygons, one per 1865 endangered
+species.
+
+**CRS?** lon/lat WGS 8
+
+**Target Grid?** Mollweide, 100 km x 100 km
+
+**Aggregation Method?** average
 
 ```{r}
 #| label: setup
 
-library(data.table)
+library(here)
 library(terra)
 library(ggplot2)
+library(data.table)
+library(rnaturalearth)
 
 ```
 
 ```{r}
 #| label: get-data
 
+# Check polygon layer
+vector_layers(here("get_data", "endangered_IUCN","endangered_IUCN_marine", "spatial_data.gpkg"))
 
-# load data
-# WAITING FOR PENDING IUCN DATA REQUEST
+# Read the polygon layer
+ranges <- vect(here("get_data", "endangered_IUCN","endangered_IUCN_marine", "spatial_data.gpkg"), layer = "exported")
 
-```
-
-
-
-```{r}
-#| label: check-data
-
-# check data
+# Inspect data
+ranges
+names(ranges)
 
 ```
 
+## 2. Visualize Raw Data
+
 ```{r}
-#| label: adjust-data
+#| label: plot-raw-data
 
-# Map one x
-
-# plot
-
-
+# Plot
+plot(ranges, col = adjustcolor("darkred", alpha.f = 0.05), border = NA,
+     main = "IUCN ranges: CR + EN species (unfiltered)")
 
 ```
 
 ```{r}
-#| label: export-data
+# Plot North Atlantic right whale
+world <- vect(ne_countries(returnclass = "sf"))
+one <- ranges[ranges$sci_name == "Eubalaena glacialis", ]
 
-# Map 
+plot(world, ext = ext(one) + 5, col = "grey90", border = "grey60",
+     main = one$sci_name[1])
+plot(one, col = "darkred", border = NA, add = TRUE)
 
-# Export data
+```
+
+## 4. Stack Endangered Species
+
+**What?**
+
+```{r}
+#| label: stack-species
+
+# Create empty global 0.5° grid
+grid <- rast(res = 0.5, xmin = -180, xmax = 180, ymin = -90, ymax = 90, crs = "EPSG:4326")
+
+# List which grid cells each species covers
+pc <- as.data.table(cells(grid, ranges, touches = TRUE))
+pc[, species := ranges$id_no[ID]]
+pc <- unique(pc[, .(species, cell)])
+
+# Count no. of endangered species per cell
+count <- pc[, .(value = .N), by = cell]
+endangered <- setValues(grid, 0)
+endangered[count$cell] <- count$value
+names(endangered) <- "endangered"
+
+# Count again but each species counts as 1 / range size
+pc[, range_size := .N, by = species]
+rwr <- pc[, .(value = sum(1 / range_size)), by = cell]
+endangered_rwr <- setValues(grid, 0)
+endangered_rwr[rwr$cell] <- rwr$value
+names(endangered_rwr) <- "endangered_rwr"
+
+# Visualize
+plot(endangered,     main = "Number of endangered species per cell")
+```
+
+## 5. Set data format for analysis
+
+```{r}
+# Create target grid
+template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
+                 res = 100000, crs = "ESRI:54009")
 
 
-# Plot data
+# Get high seas polygon and project it on target grid
+high_seas <- vect(here("get_data", "high_seas","World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
+high_seas <- project(high_seas, crs(template))
 
+
+# Project IUCN onto target grid
+endangered     <- project(endangered,     template, method = "average")
+endangered_rwr <- project(endangered_rwr, template, method = "average")
+
+# Clip to the high seas
+endangered     <- mask(endangered,     high_seas)
+endangered_rwr <- mask(endangered_rwr, high_seas)
+
+# Visualize
+plot(endangered,     main = "Endangered (high seas)")
+plot(endangered_rwr, main = "Range-size weighted (high seas)")
+
+```
+
+## 4. Export data
+
+```{r}
+writeRaster(endangered,     here("data", "endangered_count.tif"),     overwrite = TRUE)
+writeRaster(endangered_rwr, here("data", "endangered_range_weighted.tif"), overwrite = TRUE)
 ```
