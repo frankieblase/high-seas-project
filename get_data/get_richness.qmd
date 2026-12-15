@@ -4,8 +4,20 @@ editor:
     wrap: 72
 ---
 
-## Species Richness Data!
+# Species Richness Data!
+
 Check Source here: https://www.aquamaps.org/
+
+## 1. Load Data
+
+**What?** Table of modelled probability of occurrence for each species
+in each 0.5° cell (native ranges)
+
+**CRS?** lon/lat WGS 84, 0.5° cells
+
+**Target grid?** Mollweide, 100 km x 100 km
+
+**Aggregation method?** average
 
 ```{r}
 
@@ -17,26 +29,23 @@ library(here)
 ```
 
 ```{r}
+#| label: get-data
 
 # load data
 hspec <- fread(here("get_data", "hcaf_species_native", "hcaf_species_native.csv"))
 
+# Inspect data
+head(hspec)
+length(unique(hspec$SpeciesID))
 ```
 
-
-
-```{r}
-
-# check data
-head(hspec) 
-length(unique(hspec$SpeciesID)) 
-
-```
+## 2. Visualize Raw Data
 
 ```{r}
+#| label: plot-one-species
 
-# Map one species
-sp_id <- ("W-Mer-150514")
+# Map one species - Southern bluefin tuna
+sp_id <- ("Fis-22835")
 sp <- hspec[SpeciesID == sp_id]
 
 # plot
@@ -47,17 +56,57 @@ coord_quickmap() + scale_fill_viridis_c() + labs(title = sp_id)
 
 ```
 
+## 3. Stack for Species Richness
+
+**Species Richness?** count number of species with probability \>= 0.5
+per cell
+
 ```{r}
-# Map species richness 
+#| label: calc-richness
+
+# Create species richness 
 rich <- hspec[, .(N = sum(Probability >= 0.5)), by = .(CenterLat, CenterLong)]
 
-# Export data
-richness <- rast(rich[, .(CenterLong, CenterLat, N)], type = "xyz", crs = "EPSG:4326")                                # quick check
+# Make raster
+richness <- rast(rich[, .(CenterLong, CenterLat, N)], type = "xyz", crs = "EPSG:4326")                                
+names(richness) <- "richness"
+
+# Visualize
+ggplot(rich, aes(CenterLong, CenterLat, fill = N)) + geom_tile() +
+  borders("world", fill = "grey80", colour = NA) + coord_quickmap() +
+  scale_fill_viridis_c() + labs(title = "Species richness", fill = "No. species")
 writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
 
-# Plot data
-ggplot(rich, aes(CenterLong, CenterLat, fill = N)) + geom_tile() +
-borders("world", fill = "grey80", colour = NA) + coord_quickmap() +
-scale_fill_viridis_c() + labs(title = "Species richness", fill = "No.
-species")
 ```
+
+## 4. Set Data Format for Analysis
+
+```{r}
+#| label: format-data
+
+# Create target grid
+template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
+                 res = 100000, crs = "ESRI:54009")
+
+# Get high seas polygon and project it to the target CRS
+high_seas <- vect(here("get_data", "high_seas", "World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
+high_seas <- project(high_seas, crs(template))
+
+# Project onto target grid
+richness <- project(richness, template, method = "average")
+plot(richness, main = "Richness (all ocean)")
+
+# Clip to the high seas
+richness <- mask(richness, high_seas)
+
+# visualize
+plot(richness, main = "Richness (high seas)")
+```
+
+## 5. Export Data
+
+```{r}
+writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
+```
+
+##  

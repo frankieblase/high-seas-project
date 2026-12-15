@@ -33,13 +33,11 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 ## Data
 
 | Criterion | Source(s) |
-|---|---|
+|----|----|
 | Species occurrence and richness | [AquaMaps](https://www.aquamaps.org/) |
 | Endangered or threatened species | [IUCN Red List](https://www.iucnredlist.org/resources/spatial-data-download) |
 | Biological productivity (phytoplankton biomass) | [Bio-ORACLE](https://www.bio-oracle.org/index.php): assembled satellite-based and in situ measured data |
-| Ocean habitats | Ocean+ Habitats |
-| High seas locations | TBD |
-
+| High seas locations | [Ocean Data Platform](https://app.hubocean.earth/catalog/dataset/1a277dbf-642a-464e-b8c7-a06b9faaa9b5) |
 
 Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
 
