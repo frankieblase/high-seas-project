@@ -1,0 +1,320 @@
+---
+title: "skeleton"
+format: html
+editor: visual
+---
+
+---
+title: "Spatial conservation planning: the ocean"
+subtitle: "PLACEHOLDER: what your layers represent"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-tools: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+# Overview
+
+We fix a **budget** (protect 30% of the ocean in the study area) and ask `prioritizr` to pick the cells that give the **most benefit** for it. In this document you will:
+
+1.  Load three layers and **clip them to your study area** (PLACEHOLDER: e.g. global ocean, an ocean basin, a set of EEZs).
+2.  Stack them onto one common grid and mask out everything that is not ocean in the study area.
+3.  Build four conservation plans, each protecting 30% of the ocean and maximising a different benefit: layer 1, layer 2, layer 3, or all three together.
+4.  Wrap the steps in a function and compare what each plan holds.
+
+## Setup
+
+```{r}
+#| label: setup
+library(terra)
+library(sf)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(prioritizr)
+
+dir.create("cache", showWarnings = FALSE)
+
+# Remote reads should fail or retry rather than hang if the network stalls
+# (only needed if any layer is read from a URL)
+setGDALconfig(c("GDAL_HTTP_TIMEOUT=60", "GDAL_HTTP_MAX_RETRY=3", "GDAL_HTTP_RETRY_DELAY=2"))
+```
+
+The layers (fill in the table for your own data):
+
+| Layer | What it is | Where it lives |
+|----|----|----|
+| `feature_1` | PLACEHOLDER: description, units, resolution, CRS | PLACEHOLDER: local path or URL |
+| `feature_2` | PLACEHOLDER | PLACEHOLDER |
+| `feature_3` | PLACEHOLDER | PLACEHOLDER |
+| study area polygon | PLACEHOLDER: ocean / EEZ / basin boundary | PLACEHOLDER |
+
+::: {.callout-note title="Choose your grid CRS first"}
+Pick one **equal-area** projection for the whole analysis (e.g. World Mollweide, Equal Earth, or a regional Albers/LAEA). In lon/lat, cells shrink towards the poles, so "30% of the cells" would not be 30% of the *area*. If you must stay in lon/lat, use cell area as the cost (see the cost section below).
+:::
+
+# Load and clip to the study area
+
+## 1. A polygon for the study area
+
+```{r}
+#| label: study-area
+# PLACEHOLDER: read the polygon that defines the ocean you want to plan in.
+# It should cover ocean only (sea, not land), or you will need to remove land later.
+study_area <- st_read("PATH_TO_STUDY_AREA_POLYGON") |>
+  st_make_valid()
+
+# PLACEHOLDER: optionally filter or crop (a region, an ocean basin, selected EEZs, ...)
+# study_area <- study_area |> filter(COLUMN == "VALUE")
+
+bbox <- st_bbox(study_area)
+bbox
+```
+
+## 2. The reference layer: crop a raster to define the grid
+
+All other layers will be projected onto this one, so choose the layer whose resolution and CRS you want the analysis to use.
+
+```{r}
+#| label: layer-1
+feature_1_global <- rast("PATH_OR_URL_TO_LAYER_1")
+
+# The polygon must be in the same CRS as the raster before cropping
+study_area_proj <- study_area |>
+  st_transform(crs(feature_1_global)) |>
+  vect()
+
+feature_1 <- crop(feature_1_global, study_area_proj)
+names(feature_1) <- "feature_1"
+plot(feature_1, main = "PLACEHOLDER: layer 1")
+```
+
+## 3. Other layers: crop, then `project()` onto the reference grid
+
+The recipe is the same for each layer: open (lazily if it is large or remote), crop to the study area, then `project()` onto `feature_1`.
+
+Choose the `method` to match the type of data when cells get coarser:
+
+- scores, densities, or averages (e.g. richness, rate, probability) → `"average"`
+- counts or totals (e.g. number of individuals, tonnes) → `"sum"` (and mind any rescaling if you read an overview)
+- categories → `"near"` or `"mode"`
+
+`resample()` assumes the rasters already share a CRS and silently returns all `NA` when they don't, so use `project()`.
+
+```{r}
+#| label: layer-2
+feature_2_global <- rast("PATH_OR_URL_TO_LAYER_2")
+# feature_2_global <- rast("/vsicurl/https://URL_TO_COG", opts = "OVERVIEW_LEVEL=1")  # large cloud-optimised files
+
+# Crop with a box in the layer's own CRS (use the polygon if the CRS is not lon/lat)
+feature_2_window <- crop(feature_2_global, ext(bbox[c("xmin", "xmax", "ymin", "ymax")]))
+feature_2 <- project(feature_2_window, feature_1, method = "average")  # PLACEHOLDER: pick method
+names(feature_2) <- "feature_2"
+plot(feature_2, main = "PLACEHOLDER: layer 2")
+```
+
+```{r}
+#| label: layer-3
+feature_3_global <- rast("PATH_OR_URL_TO_LAYER_3")
+
+feature_3_window <- crop(feature_3_global, ext(bbox[c("xmin", "xmax", "ymin", "ymax")]))
+feature_3 <- project(feature_3_window, feature_1, method = "average")  # PLACEHOLDER: pick method
+names(feature_3) <- "feature_3"
+plot(feature_3, main = "PLACEHOLDER: layer 3")
+```
+
+::: {.callout-note title="Checks"}
+1.  Why did you choose each `method`? What would `"sum"` do to a *score*?
+2.  Where are the holes in each map? Is "no data" the same thing as "zero"?
+3.  Confirm you did not get an empty raster: `global(feature_2, "max", na.rm = TRUE)`.
+:::
+
+## 4. Stack, then clip to the study area
+
+`crop()` takes a rectangle, so the stack may still hold land or ocean outside your study area. A planner must not "protect" them. Two decisions:
+
+- **Missing values inside the ocean:** treat missing values as 0 rather than dropping the cell (PLACEHOLDER: only appropriate if "no data" really means "none" for your layers; otherwise consider leaving as `NA`).
+- **Outside the study area (including land):** these cells must be `NA`, *not* 0, so the optimizer cannot select them.
+
+```{r}
+#| label: assemble
+fill0 <- function(x) ifel(is.na(x), 0, x)
+
+# Start from feature_1 so the chunk is safe to re-run
+grid <- c(feature_1, fill0(feature_2), fill0(feature_3))
+
+# Mask AFTER filling zeros, so that cells outside the study area become NA, not 0.
+# touches = FALSE keeps a cell only if its centre is inside the polygon.
+grid <- mask(grid, study_area_proj, touches = FALSE)
+
+writeRaster(grid, "cache/ocean_grid.tif", overwrite = TRUE)
+
+plot(grid)
+global(grid[["feature_1"]], "notNA")   # number of cells that remain
+```
+
+::: {.callout-tip title="Stuck or offline?"}
+`grid <- rast("cache/ocean_grid.tif")` loads a finished copy (you will also need `study_area_proj` and `feature_1`).
+:::
+
+# Plans
+
+## Why rescale each layer to 0-1?
+
+The objective *adds* the layers together, and layers are in different units. Rescaling each layer to 0-1 (its lowest cell becomes 0 and its highest 1; `terra::stretch()`) puts them on one scale, so a weight of 2 means "twice as important" regardless of units. It is a choice, not a neutral step:
+
+- It is set by the **extremes**: a few very high cells push most other cells close to 0.
+- It depends on the **study area**: change the area and the minimum and maximum move, and so does the plan.
+- Other choices exist (divide by the total, z-scores, ranks) and give different plans.
+
+## Cost and budget
+
+```{r}
+#| label: cost
+# PLANNING UNITS AND COST
+# A raster with a 1 in every ocean cell and NA elsewhere. prioritizr treats each
+# non-NA cell as a planning unit and its value as the cost of protecting it.
+uniform_cost <- ifel(is.na(grid[["feature_1"]]), NA, 1)
+names(uniform_cost) <- "cost"
+
+# If your grid is lon/lat, use cell area instead so that "30%" means 30% of area:
+# uniform_cost <- mask(cellSize(grid[["feature_1"]], unit = "km"), grid[["feature_1"]])
+# names(uniform_cost) <- "cost"
+
+# BUDGET: 30% of total cost
+budget_cells <- 0.3 * global(uniform_cost, "sum", na.rm = TRUE)[[1]]
+```
+
+## Layer 1 alone (written out step by step)
+
+We describe the problem the way you would in words: *choose the cells that hold the most of layer 1, without protecting more than 30% of the ocean.*
+
+| Part | Question it answers | In the code below |
+|----|----|----|
+| Planning units and cost | What can we choose from, and what does each cell cost? | `problem(uniform_cost, ...)` |
+| Features | What do we want to protect? | `features = feature_1_01` |
+| Objective | What do we maximise, and under what budget? | `add_max_utility_objective(budget = ...)` |
+| Decisions | Is a cell all in or all out? | `add_binary_decisions()` |
+| Solver | Which engine finds the answer? | `add_default_solver(...)` |
+
+```{r}
+#| label: plan-feature-1
+feature_1_01 <- stretch(grid[["feature_1"]], minv = 0, maxv = 1)
+
+p_feature_1 <- problem(uniform_cost, features = feature_1_01) |>
+  add_max_utility_objective(budget = budget_cells) |>
+  add_binary_decisions() |>
+  add_default_solver(gap = 0, verbose = FALSE)   # gap = 0: demand the exact best answer
+
+# force = TRUE: prioritizr flags single-feature problems as a likely mistake, and we want one here
+sol_feature_1 <- solve(p_feature_1, force = TRUE)
+
+plot(sol_feature_1, col = c("grey90", "darkblue"), main = "Layer 1 alone, 30% of the ocean")
+```
+
+Check: how many cells were protected (`global(sol_feature_1, "sum", na.rm = TRUE)`), and is that 30% of the ocean cells? Does the map match where layer 1 is high?
+
+## Wrapping the steps in a function
+
+The layers and weights are the arguments, the budget and cost have defaults, and the body is the code above.
+
+```{r}
+#| label: make-plan
+# `weights` is a named vector: names are layers in `grid`, values say how much each layer counts.
+# Layers are rescaled to 0-1; the budget is a share of total cost.
+make_problem <- function(weights, budget = 0.3, cost = uniform_cost, locked_in = NULL) {
+  weights <- weights[weights > 0]
+  stopifnot("give at least one layer a weight above 0" = length(weights) > 0)
+
+  features <- stretch(grid[[names(weights)]], minv = 0, maxv = 1)
+
+  p <- problem(cost, features = features) |>
+    add_max_utility_objective(budget = budget * global(cost, "sum", na.rm = TRUE)[[1]]) |>
+    add_feature_weights(unname(weights)) |>
+    add_binary_decisions() |>
+    add_default_solver(gap = 0, verbose = FALSE)
+
+  if (!is.null(locked_in)) p <- add_locked_in_constraints(p, locked_in)
+  p
+}
+
+# force = TRUE so single-layer plans are allowed
+make_plan <- function(...) solve(make_problem(...), force = TRUE)
+```
+
+```{r}
+#| label: plans
+# PLACEHOLDER: rename plans to match your layers
+plans <- list(
+  "1. layer 1"   = make_plan(c(feature_1 = 1)),
+  "2. layer 2"   = make_plan(c(feature_2 = 1)),
+  "3. layer 3"   = make_plan(c(feature_3 = 1)),
+  "4. all three" = make_plan(c(feature_1 = 1, feature_2 = 1, feature_3 = 1))
+)
+```
+
+Does the function reproduce the hand-written plan? This should be 0 (the number of cells that differ).
+
+```{r}
+#| label: check-function
+global(abs(plans[["1. layer 1"]] - sol_feature_1), "sum", na.rm = TRUE)[[1]]
+```
+
+```{r}
+#| label: plans-plot
+plans |>
+  lapply(\(s) as.data.frame(setNames(s, "protected"), xy = TRUE)) |>
+  bind_rows(.id = "plan") |>
+  ggplot() +
+  geom_raster(aes(x, y, fill = factor(protected))) +
+  facet_wrap(~plan) +
+  scale_fill_manual(values = c("0" = "grey90", "1" = "darkblue"), name = "protected") +
+  coord_sf(crs = crs(grid)) +
+  theme_void()
+```
+
+Compare Plans 1 to 3: where do they agree, and where do they pull apart?
+
+## What does each plan hold?
+
+Every plan uses exactly 30% of the ocean, so the interesting columns are the others: what share of each layer does a plan hold?
+
+```{r}
+#| label: summary-table
+share_held <- function(sol, layer) {
+  global(sol * grid[[layer]], "sum", na.rm = TRUE)[[1]] /
+    global(grid[[layer]], "sum", na.rm = TRUE)[[1]]
+}
+
+summary_table <- lapply(plans, \(sol) {
+  tibble::tibble(
+    share_of_ocean  = global(sol, "mean", na.rm = TRUE)[[1]],
+    feature_1_held  = share_held(sol, "feature_1"),
+    feature_2_held  = share_held(sol, "feature_2"),
+    feature_3_held  = share_held(sol, "feature_3")
+  )
+}) |> bind_rows(.id = "plan")
+
+summary_table |> mutate(across(-plan, ~ round(.x, 2)))
+```
+
+# Things to vary
+
+- **Weights:** change the weights in Plan 4 (e.g. `c(feature_1 = 3, feature_2 = 1, feature_3 = 1)`). Which layer moves the map most?
+- **Budget:** try `budget = 0.1` and `0.5`. Is the gain from protecting more steady, or does it flatten out?
+- **Rescaling:** compare (a) raw values, (b) 0-1 as above, (c) each layer divided by its total. Which layer wins under each?
+- **Costs:** replace `uniform_cost` with a real cost layer on the same grid (e.g. fishing effort, opportunity cost); the budget is then 30% of total *cost*, not 30% of cells.
+- **Existing protection:** rasterise existing marine protected areas onto `grid` and pass them as `locked_in` to `make_plan()`.
+
+## When something fails
+
+- **A layer is all `NA`.** You used `resample()` instead of `project()`, or cropped with a box in the wrong CRS.
+- **Speckled holes after projecting.** Check the `method` in `project()`: use an aggregating method when cells get coarser.
+- **A crop returns one cell.** The box was in degrees and the raster is in metres (or vice versa).
+- **`solve()` fails a presolve check.** Does at least one layer have a weight above 0? Is the budget big enough to hold any locked-in cells? Are there `NA` cells in the features that are not `NA` in the cost?
+- **Network timeouts.** Download the file locally, or load `rast("cache/ocean_grid.tif")`.
