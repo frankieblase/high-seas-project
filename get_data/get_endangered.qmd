@@ -6,18 +6,20 @@ editor:
 
 # IUCN Endangered Species Data!
 
-*Check Source here: <https://www.aquamaps.org/>*
+*Check Source here:*
+<https://www.iucnredlist.org/resources/spatial-data/spatial-data-download>
 
 ## 1. Load Data
 
 **What?** Spatial Vector of range Polygons, one per 1865 endangered
 species.
 
-**CRS?** lon/lat WGS 8
+**CRS?** lon/lat WGS 84
 
 **Target Grid?** Mollweide, 100 km x 100 km
 
-**Aggregation Method?** average
+**Aggregation Method?** Recount: number of species whose range touches
+each 100 km cell
 
 ```{r}
 #| label: setup
@@ -67,54 +69,50 @@ plot(one, col = "darkred", border = NA, add = TRUE)
 
 ```
 
-## 4. Stack Endangered Species
+## 3. Stack Endangered Species
 
 **What?**
 
 ```{r}
 #| label: stack-species
 
-# Create empty global 0.5° grid
-grid <- rast(res = 0.5, xmin = -180, xmax = 180, ymin = -90, ymax = 90, crs = "EPSG:4326")
+# Create target grid: Mollweide, 100 km x 100 km
+template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
+                 res = 100000, crs = "ESRI:54009")
+
+# Project the range polygons to the same CRS as the template
+ranges_moll <- project(ranges, crs(template))
 
 # List which grid cells each species covers
-pc <- as.data.table(cells(grid, ranges, touches = TRUE))
-pc[, species := ranges$id_no[ID]]
+pc <- as.data.table(cells(template, ranges_moll, touches = TRUE))
+pc[, species := ranges_moll$id_no[ID]]
 pc <- unique(pc[, .(species, cell)])
 
 # Count no. of endangered species per cell
 count <- pc[, .(value = .N), by = cell]
-endangered <- setValues(grid, 0)
+endangered <- setValues(template, 0)
 endangered[count$cell] <- count$value
 names(endangered) <- "endangered"
 
 # Count again but each species counts as 1 / range size
 pc[, range_size := .N, by = species]
 rwr <- pc[, .(value = sum(1 / range_size)), by = cell]
-endangered_rwr <- setValues(grid, 0)
+endangered_rwr <- setValues(template, 0)
 endangered_rwr[rwr$cell] <- rwr$value
 names(endangered_rwr) <- "endangered_rwr"
 
 # Visualize
-plot(endangered,     main = "Number of endangered species per cell")
+plot(endangered, main = "Number of endangered species per cell")
 ```
 
-## 5. Set data format for analysis
+## 4. Set data format for analysis
 
 ```{r}
-# Create target grid
-template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
-                 res = 100000, crs = "ESRI:54009")
+#| label: format-data
 
-
-# Get high seas polygon and project it on target grid
-high_seas <- vect(here("get_data", "high_seas","World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
+# Get high seas polygon and project it to the target CRS
+high_seas <- vect(here("get_data", "high_seas", "World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
 high_seas <- project(high_seas, crs(template))
-
-
-# Project IUCN onto target grid
-endangered     <- project(endangered,     template, method = "average")
-endangered_rwr <- project(endangered_rwr, template, method = "average")
 
 # Clip to the high seas
 endangered     <- mask(endangered,     high_seas)
@@ -123,12 +121,13 @@ endangered_rwr <- mask(endangered_rwr, high_seas)
 # Visualize
 plot(endangered,     main = "Endangered (high seas)")
 plot(endangered_rwr, main = "Range-size weighted (high seas)")
-
 ```
 
 ## 4. Export data
 
 ```{r}
-writeRaster(endangered,     here("data", "endangered_count.tif"),     overwrite = TRUE)
+#| label: export-data
+
+writeRaster(endangered,     here("data", "endangered_count.tif"),          overwrite = TRUE)
 writeRaster(endangered_rwr, here("data", "endangered_range_weighted.tif"), overwrite = TRUE)
 ```

@@ -17,7 +17,8 @@ in each 0.5° cell (native ranges)
 
 **Target grid?** Mollweide, 100 km x 100 km
 
-**Aggregation method?** average
+**Aggregation method?** ? Recount: number of species with probability ≥
+0.5 in at least one 0.5° cell inside each 100 km cell
 
 ```{r}
 
@@ -64,19 +65,27 @@ per cell
 ```{r}
 #| label: calc-richness
 
-# Create species richness 
-rich <- hspec[, .(N = sum(Probability >= 0.5)), by = .(CenterLat, CenterLong)]
+# Create target grid: Mollweide, 100 km x 100 km
+template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
+                 res = 100000, crs = "ESRI:54009")
+
+# Keep presences (probability >= 0.5)
+pres <- hspec[Probability >= 0.5, .(SpeciesID, CenterLong, CenterLat)]
+
+# Project each presence to Mollweide and find its 100 km cell
+pts <- project(vect(pres, geom = c("CenterLong", "CenterLat"), crs = "EPSG:4326"), crs(template))
+pres[, cell := cellFromXY(template, crds(pts))]
+
+# Count each species once per 100 km cell
+rich <- unique(pres[, .(SpeciesID, cell)])[, .(N = .N), by = cell]
 
 # Make raster
-richness <- rast(rich[, .(CenterLong, CenterLat, N)], type = "xyz", crs = "EPSG:4326")                                
+richness <- setValues(template, 0)
+richness[rich$cell] <- rich$N
 names(richness) <- "richness"
 
 # Visualize
-ggplot(rich, aes(CenterLong, CenterLat, fill = N)) + geom_tile() +
-  borders("world", fill = "grey80", colour = NA) + coord_quickmap() +
-  scale_fill_viridis_c() + labs(title = "Species richness", fill = "No. species")
-writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
-
+plot(richness, main = "Species richness per 100 km cell")
 ```
 
 ## 4. Set Data Format for Analysis
@@ -84,22 +93,14 @@ writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
 ```{r}
 #| label: format-data
 
-# Create target grid
-template <- rast(ext(-18100000, 18100000, -9100000, 9100000),
-                 res = 100000, crs = "ESRI:54009")
-
 # Get high seas polygon and project it to the target CRS
 high_seas <- vect(here("get_data", "high_seas", "World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
 high_seas <- project(high_seas, crs(template))
 
-# Project onto target grid
-richness <- project(richness, template, method = "average")
-plot(richness, main = "Richness (all ocean)")
-
 # Clip to the high seas
 richness <- mask(richness, high_seas)
 
-# visualize
+# Visualize
 plot(richness, main = "Richness (high seas)")
 ```
 
@@ -109,4 +110,4 @@ plot(richness, main = "Richness (high seas)")
 writeRaster(richness, here("data", "richness.tif"), overwrite = TRUE)
 ```
 
-##  
+## 
