@@ -1,0 +1,553 @@
+---
+title: "Does optimal ocean conservation exist?"
+subtitle: "Opportunities and risks of applying spatial optimization algorithms to BBNJ priorities"
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-tools: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+# Overview
+
+The BBNJ Agreement lets nations propose Marine Protected Areas (MPAs) in the high seas, prioritising areas that meet a set of ecological criteria. We will fix a budget to protect **30% of the high seas**, and ask `prioritizr` to pick the cells that give the **most benefit** for it, pulling on three of the BBNJ criteria:
+
++--------------------------------------------------------+---------------------------------------------------------+
+| BBNJ criterion                                         | Our layer                                               |
++========================================================+=========================================================+
+| High species or habitat diversity                      | `richness.tif`                                          |
++--------------------------------------------------------+---------------------------------------------------------+
+| Supports endangered or threatened species and habitats | `endangered_count.tif`, `endangered_range_weighted.tif` |
++--------------------------------------------------------+---------------------------------------------------------+
+| High biological productivity                           | `productivity.tif`                                      |
++--------------------------------------------------------+---------------------------------------------------------+
+
+This file has four main parts:
+
+1.  **Load the Data:** We have 3 data sets that will be used to prioritize on:
+    1.  species richness
+    2.  endangered species
+    3.  biological productivity
+2.  **Stack** 3 layers onto one common grid
+3.  **Build 5 conservation plans**, each protecting 30% of the high seas and maximising a different benefit: richness, endangered species (count or range-weighted), productivity, or all three together
+4.  **Compare results** with expert-identified areas (EBSAs), existing MPAs and fishing activity (Global Fishing Watch), and test fishing as a cost.
+
+# 1. Load Data
+
+```{r}
+#| label: setup
+library(terra)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(prioritizr)
+library(here)
+library(rnaturalearth)
+library(data.table)
+```
+
+The layers:
+
++---------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------+
+| Layer                           | What it is                                                                                                                                          |
++=================================+=====================================================================================================================================================+
+| `richness.tif`                  | - **Data?** <https://www.aquamaps.org/>                                                                                                             |
+|                                 |                                                                                                                                                     |
+|                                 | - **What?** Modelled probability of occurrence of 33,518 species, counted per grid cell if predicted probability of occurrence ≥ 0.5 (native range) |
++---------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------+
+| `endangered_count.tif`          | - **Data?** <https://www.iucnredlist.org/resources/spatial-data/spatial-data-download>                                                              |
+|                                 |                                                                                                                                                     |
+|                                 | - **What?** Count of Critically Endangered + Endangered marine species (\~1,400 total) whose range is present in each cell                          |
++---------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------+
+| `endangered_range_weighted.tif` | - **What?** Same species count, but each species is weighted by its range size                                                                      |
++---------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------+
+| `productivity.tif`              | - **Data?** <https://www.bio-oracle.org/index.php>                                                                                                  |
+|                                 |                                                                                                                                                     |
+|                                 | - **What?** Mean surface phytoplankton biomass, 2010–2020 (mmol m⁻³), a proxy for productivity                                                      |
++---------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------+
+
+::: {.callout-note title="Data preparation"}
+**Note**: The data has been prepared so all layers already are rasters clipped to the high-seas, use **World Mollweide (ESRI:54009)** projection and are at **100km\*100km** resolution.
+:::
+
+## 1.1 Visualize high-seas polygon
+
+```{r}
+#| label: study-area
+high_seas <- vect(here("get_data", "high_seas", "World_High_Seas_v2_20241010", "High_Seas_v2.shp"))
+high_seas <- project(high_seas, "ESRI:54009")
+
+plot(high_seas, col = "lightblue", border = NA, main = "High seas (Marine Regions v2)")
+```
+
+## 1.2 Load prepared layers
+
+::: {.callout-note title="Data preparation"}
+**Reminder!** The data has been prepared so all layers already are rasters clipped to the high-seas, use **World Mollweide (ESRI:54009)** projection and are at **100km\*100km** resolution.
+
+*Note on regridding to coarser resolution:*
+
+- ***Biological productivity:** the 0.05° phytoplankton biomass values were **averaged** per each 100 km cell resolution.*
+
+- ***Endangered species:** creates 100km grid and **then counts** the number of species whose range polygons touch each cell (each species counted once per cell).*
+
+- ***Species richness**: Counts number of species with probability ≥ 0.5 in **at least one** 0.5° cell inside each 100 km cell (so no double counting)*
+:::
+
+```{r}
+#| label: load-layers
+richness     <- rast(here("data", "richness.tif"))
+endangered   <- rast(here("data", "endangered_count.tif"))
+endangered_weighted   <- rast(here("data", "endangered_range_weighted.tif"))
+productivity <- rast(here("data", "productivity.tif"))
+
+names(richness)     <- "richness"
+names(endangered)   <- "endangered"
+names(endangered_weighted)   <- "endangered_weighted"
+names(productivity) <- "productivity"
+
+# Check that the three layers share the same grid (should all be TRUE)
+compareGeom(richness, endangered,   stopOnError = FALSE)
+compareGeom(richness, productivity, stopOnError = FALSE)
+
+# Visualize data
+plot(richness,     main = "Species richness")
+plot(endangered,   main = "Endangered species")
+plot(productivity, main = "Phytoplankton biomass")
+
+```
+
+## 1.3 Stack layers and Deal w/ NAs
+
+**Check where/if NAs are present**
+
+```{r}
+#| label: check-na
+
+# High seas cells on our grid: 1 inside, NA outside (cell centre inside the polygon)
+hs <- rasterize(high_seas, richness, touches = FALSE)
+
+# TRUE where a layer is NA, then keep only cells inside the high seas
+na_layers <- c(is.na(richness), is.na(endangered), is.na(endangered_weighted), is.na(productivity))
+na_layers <- mask(na_layers, hs)
+names(na_layers) <- c("richness", "endangered", "endangered (weighted)", "productivity")
+
+# Red = missing inside the high seas
+plot(na_layers, col = c("grey90", "red"))
+
+# Number of missing high seas cells per layer
+global(na_layers, "sum", na.rm = TRUE)
+```
+
+::: callout-note
+124 cells have NA is productivity data - mostly near ice borders in Antarctica. We make them 0.
+
+Thus, all NA cells represent non-high seas zones in our analysis.
+:::
+
+**Put NAs as 0**
+
+```{r}
+#| label: assemble
+
+# Fill NA values in productivity w/ 0
+grid <- c(richness, endangered, endangered_weighted, ifel(is.na(productivity), 0, productivity))
+
+# Mask AFTER filling zeros, so that cells outside the high seas become NA
+grid <- mask(grid, high_seas, touches = FALSE)
+
+
+plot(grid)
+global(grid[["richness"]], "notNA")   # number of high seas cells
+
+```
+
+# 2. Prioritization Plans
+
+## 2.1 Rescale each layer
+
+This is done so that one layer does not get higher weight in the plan than another (unless by design).
+
+```{r}
+#| label: rescale
+
+# Rescale each layer to 0-1 (lowest cell = 0, highest = 1); keep `grid` with the original values
+grid_01 <- stretch(grid, minv = 0, maxv = 1)
+
+plot(grid_01)
+```
+
+## 2.2. Set Cost and budget
+
+**Explanation of approach and prioritization function:**
+
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+| Part                    | Question it answers                                    | In the code below                         |
++=========================+========================================================+===========================================+
+| Planning units and cost | What can we choose from, and what does each cell cost? | `problem(uniform_cost, ...)`              |
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+| Features                | What do we want to protect?                            | `features = richness_01`                  |
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+| Objective               | What do we maximise, and under what budget?            | `add_max_wtd_sum_objective(budget = ...)` |
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+| Decisions               | Is a cell all in or all out?                           | `add_binary_decisions()`                  |
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+| Solver                  | Which engine finds the answer?                         | `add_default_solver(...)`                 |
++-------------------------+--------------------------------------------------------+-------------------------------------------+
+
+```{r}
+#| label: cost
+# PLANNING UNITS AND COST
+
+# prioritizr treats each non-NA cell as a planning unit w/ value = cost of protecting
+uniform_cost <- ifel(is.na(grid[["richness"]]), NA, 1) # equal area grid so every cell costs the same
+names(uniform_cost) <- "cost"
+
+# BUDGET: 30% of total cost = 30% of the high seas
+budget_cells <- 0.3 * global(uniform_cost, "sum", na.rm = TRUE)[[1]]
+budget_cells 
+```
+
+::: callout-note
+6,462.9 cells to be protected in budget.
+
+This equates to 6,462.9 \* 100km \* 100km = \~64.5 M km2 of ocean to be protected
+:::
+
+## 2.3 Richness alone (demonstration of approach)
+
+***Note**: Showing how one layer alone can be optimized for display/understanding purposes. The next step includes a function that allows us to run the optimization easily across different layers and combinations*
+
+***AIM:** choose the cells that hold the most species richness, without protecting more than 30% of the high seas.*
+
+```{r}
+#| label: plan-richness
+
+# Get richness
+richness_01 <- grid_01[["richness"]]
+
+# set up function 
+p_richness <- problem(uniform_cost, features = richness_01) |>
+  add_max_wtd_sum_objective(budget = budget_cells) |>
+  add_binary_decisions() |>
+  add_default_solver(gap = 0, verbose = FALSE)   
+
+# solve the optimization problem
+sol_richness <- solve(p_richness, force = TRUE)
+# force = TRUE (because plans with only one feature flag an error)
+
+
+# visualize
+plot(sol_richness, col = c("grey90", "darkblue"), main = "Species richness alone, 30% of the high seas")
+
+# Cross check how many cells were protected
+(global(sol_richness, "sum", na.rm = TRUE))
+```
+
+## 2.4. Putting steps in reusable function
+
+::: callout-note
+**`make_problem()` function info:**
+
+- `weights`(required): enter names of which layers of `grid_01` to use, where their value represents how much each layer counts in optimization i.e. `c(richness = 1, endangered = 2)`
+
+  - A weight of `0` leaves that layer out. At least one layer must have a weight above 0
+
+- **`budget`**: share of total cost the plan may spend. `0.3` means **protecting 30% of the high seas**
+
+- **`cost`** : the cost of protecting each cell (default is uniform)
+
+- **`locked_in`**: cells that must be included in every plan
+
+`make_problem()` **builds** the problem. `make_plan()` builds it, **solves** it, and returns a map of protected (1) and unprotected (0) cells.
+:::
+
+```{r}
+#| label: make-reusable-function
+
+# function to build, solve the ocean optimization conservation problem
+make_problem <- function(weights, budget = 0.3, cost = uniform_cost, locked_in = NULL) {
+  weights <- weights[weights > 0]
+  stopifnot("give at least one layer a weight above 0" = length(weights) > 0)
+  
+  features <- grid_01[[names(weights)]]
+  
+  p <- problem(cost, features = features) |>
+    add_max_wtd_sum_objective(budget = budget * global(cost, "sum", na.rm = TRUE)[[1]]) |>
+    add_feature_weights(unname(weights)) |>
+    add_binary_decisions() |>
+    add_default_solver(gap = 0, verbose = FALSE)
+  
+  if (!is.null(locked_in)) p <- add_locked_in_constraints(p, locked_in)
+  p
+}
+
+# force = TRUE so single-layer plans are allowed
+make_plan <- function(...) solve(make_problem(...), force = TRUE)
+```
+
+## 2.5 Run Five Scenarios
+
+```{r}
+#| label: plans
+plans <- list(
+  "1. richness"     = make_plan(c(richness = 1)),
+  "2. endangered"   = make_plan(c(endangered = 1)),
+  "3. endangered_weighted"   = make_plan(c(endangered_weighted = 1)),
+  "4. productivity" = make_plan(c(productivity = 1)),
+  "5. all three"    = make_plan(c(richness = 1, endangered = 1, productivity = 1))
+)
+```
+
+```{r}
+#| label: plans-plot
+plans |>
+  lapply(\(s) as.data.frame(setNames(s, "protected"), xy = TRUE)) |>
+  bind_rows(.id = "plan") |>
+  ggplot() +
+  geom_tile(aes(x, y, fill = factor(protected))) +
+  facet_wrap(~plan) +
+  scale_fill_manual(values = c("0" = "grey90", "1" = "darkblue"), name = "protected") +
+  coord_sf(crs = crs(grid)) +
+  theme_void()
+```
+
+## 2.6 Evaluate plans
+
+Every plan uses exactly 30% of the high seas, so the interesting question is what share of each layer they hold.
+
+```{r}
+#| label: summary-table
+share_held <- function(sol, layer) {
+  global(sol * grid[[layer]], "sum", na.rm = TRUE)[[1]] /
+    global(grid[[layer]], "sum", na.rm = TRUE)[[1]]
+}
+
+summary_table <- lapply(plans, \(sol) {
+  tibble::tibble(
+    richness_held      = share_held(sol, "richness"),
+    endangered_held    = share_held(sol, "endangered"),
+    productivity_held  = share_held(sol, "productivity")
+  )
+}) |> bind_rows(.id = "plan")
+
+summary_table |> mutate(across(-plan, ~ round(.x, 2)))
+```
+
+# 3. Compare plans with the real world!
+
+**Interesting questions:**
+
+- How much of the plan overlaps expert-identified areas (EBSAs)?
+
+- How much of the plan overlaps with current MPAs?
+
+- How much fishing would the plan displace?
+
++---------------+-----------------------------------------------------------------------------------------------------------------------------+
+| Comparison    | Data Source                                                                                                                 |
++===============+=============================================================================================================================+
+| **EBSAs**     | **UNEP-WCMC**                                                                                                               |
+|               |                                                                                                                             |
+|               | https://data-gis.unep-wcmc.org/portal/home/item.html?id=deb4e8c91e154601be4b640933eed8eb                                    |
++---------------+-----------------------------------------------------------------------------------------------------------------------------+
+| **Fishing**   | **Global Fishing Watch**, *AIS Apparent Fishing Effort*                                                                     |
+|               |                                                                                                                             |
+|               | [fleet-monthly-csvs-10-v3-2024.zip](https://zenodo.org/records/14982712/files/fleet-monthly-csvs-10-v3-2024.zip?download=1) |
++---------------+-----------------------------------------------------------------------------------------------------------------------------+
+| **Real MPAs** | **WDPA**                                                                                                                    |
+|               |                                                                                                                             |
+|               | <https://www.protectedplanet.net/en/data/wdpca?tab=WDPCA>                                                                   |
++---------------+-----------------------------------------------------------------------------------------------------------------------------+
+
+```{r}
+#| label: setup-comparisons
+
+# The plan we compare
+all3 <- plans[["5. all three"]]
+
+# High seas cells on our grid (NA outside)
+hs_mask <- grid[["richness"]]
+
+# Helper: polygons -> 1 inside / 0 outside, on our grid, high seas only
+poly_to_grid <- function(v) {
+  v <- project(v, crs(grid))
+  r <- rasterize(v, hs_mask, background = 0)
+  mask(r, hs_mask)
+}
+```
+
+## 3.1 EBSA - Ecologically or Biologically Significant Marine Areas
+
+```{r}
+#| label: load-ebsa
+# Get EBSA data
+service <- "https://data-gis.unep-wcmc.org/server/rest/services/Hosted/Global_EBSAs/FeatureServer/1"
+
+ebsa <- vect(paste0(service, "/query?where=1%3D1&outFields=*&outSR=4326&f=json"))
+
+ebsa          
+names(ebsa)   
+plot(ebsa)
+
+# Save local copy
+writeVector(ebsa, here("data", "ebsa.gpkg"), overwrite = TRUE)
+
+# Put EBSAs on our grid: 1 inside, 0 outside, high seas only
+ebsa_r <- poly_to_grid(ebsa)
+```
+
+```{r}
+#| label: compare-ebsa
+
+# Share of the plan that lies inside EBSAs
+global(all3 * ebsa_r, "sum", na.rm = TRUE)[[1]] / global(all3, "sum", na.rm = TRUE)[[1]]
+
+# % of EBSAs covering high seas
+global(ebsa_r, "mean", na.rm = TRUE)[[1]]
+
+# Map: plan in blue, EBSA outlines in red
+plot(all3, col = c("grey90", "darkblue"), legend = FALSE, main = "All three plan vs EBSAs")
+plot(project(ebsa, crs(grid)), border = "red", add = TRUE)
+```
+
+::: {.callout-note title="Result: overlap with EBSAs"}
+[*Findings:*]{.underline}
+
+- **34% of our plan lies inside EBSAs,** compared with **18%** of the high seas overall being EBSAs
+
+- Strong agreement in the equatorial Pacific, North-West Pacific and South Atlantic
+
+- Less agreement in Arctic and North-East Pacific - likely due to criteria our layers don't capture (life history, fragility, naturalness?)
+:::
+
+## 3.2 MPA - Marine Protected Areas
+
+```{r}
+#| label: compare-mpa
+
+# WDPA file geodatabase 
+gdb <- here("data", "MPAs", "WDPA_WDOECM_Dec2026_Public.gdb")  
+vector_layers(gdb)   # find the polygon layer name (contains "poly")
+
+mpa <- vect(gdb, query = "SELECT * FROM WDPA_WDOECM_poly_Dec2026
+                          WHERE REALM IN ('Marine', 'Coastal')
+                          AND STATUS <> 'Proposed'
+                          AND SITE_TYPE = 'PA'
+                          AND ISO3 LIKE '%ABNJ%'")
+mpa
+
+mpa$NAME_ENG   # which MPAs are included
+
+mpa_r <- poly_to_grid(mpa)
+
+# Share of the plan that is already an MPA
+global(all3 * mpa_r, "sum", na.rm = TRUE)[[1]] / global(all3, "sum", na.rm = TRUE)[[1]]
+
+# Baseline: share of the whole high seas that is already an MPA
+global(mpa_r, "mean", na.rm = TRUE)[[1]]
+
+# One layer with four classes: 0 = neither, 1 = plan only, 2 = MPA only, 3 = both
+overlap <- all3 + 2 * mpa_r
+levels(overlap) <- data.frame(value = 0:3,
+                              class = c("Not selected", "Plan only", "Existing MPA only", "Plan + existing MPA"))
+
+# Countries, projected to our grid
+world <- project(vect(ne_countries(returnclass = "sf")), crs(grid))
+
+plot(overlap, col = c("grey90", "darkblue", "orange", "red"),
+     main = "All three plan vs existing MPAs", plg = list(x = "bottomleft"))
+plot(world, col = "grey70", border = "white", lwd = 0.3, add = TRUE)
+```
+
+::: {.callout-note title="Result: overlap with existing MPAs"}
+- \~**0.6%** of the high seas that is protected overall
+
+- **0.8%** of our plan lies inside existing MPAs
+
+- Reaching 30% of the high seas w/ BBNJ Agreement requires almost entirely new MPAs
+:::
+
+## 3.3. Fishing Efforts
+
+```{r}
+#| label: load-fishing
+# Get global Fishing Watch data (AIS Apparent Fishing Effort)
+files <- list.files(here("data", "fishing_watch"), pattern = "\\.csv$", full.names = TRUE)
+
+# function to read one month
+read_month <- function(f) {
+  d <- fread(f, select = c("cell_ll_lon", "cell_ll_lat", "fishing_hours"))
+  d[, .(hours = sum(fishing_hours)), by = .(lon = cell_ll_lon + 0.05, lat = cell_ll_lat + 0.05)]
+}
+gfw <- rbindlist(lapply(files, read_month))[, .(hours = sum(hours)), by = .(lon, lat)]
+
+# Project to our 100km grid
+pts       <- project(vect(gfw, geom = c("lon", "lat"), crs = "EPSG:4326"), crs(grid))
+fishing_r <- rasterize(pts, hs_mask, field = "hours", fun = "sum", background = 0) |> mask(hs_mask) # mask high seas
+
+# name raster layer
+names(fishing_r) <- "fishing_hours"
+```
+
+```{r}
+#| label: compare-fishing
+
+# Share of all high seas fishing hours inside the plan (plan = 30% of the high seas)
+global(all3 * fishing_r, "sum", na.rm = TRUE)[[1]] / global(fishing_r, "sum", na.rm = TRUE)[[1]]
+
+fish_log <- log10(fishing_r + 1)
+
+# Plan as one outline: merge selected cells, keep the "protected" ones
+plan_poly <- as.polygons(all3, dissolve = TRUE)
+plan_poly <- plan_poly[values(plan_poly)[, 1] == 1]
+
+# Map: colour bar labelled in hours (log scale), countries, plan outlined in red
+plot(fish_log, main = "High seas fishing hours and the all three plan",
+     plg = list(at = 0:5, labels = c("0", "10", "100", "1,000", "10,000", "100,000")))
+plot(world, col = "grey70", border = "white", lwd = 0.3, add = TRUE)
+plot(plan_poly, border = "red", lwd = 1.5, add = TRUE)
+
+```
+
+## 3.4 Fishing effort as cost
+
+**What?** making heavily fished cells is "expensive" to see where the plan moves.
+
+**How?** add a *penalty* for selecting fished cells (`add_linear_penalties()`)
+
+```{r}
+#| label: fishing-cost
+
+# Fishing layer rescaled to 0-1 (log first, so a few extreme cells don't dominate)
+fishing_01 <- stretch(log10(fishing_r + 1), minv = 0, maxv = 1)
+
+# Same all-three problem as before, plus a fishing penalty
+p_fishing <- make_problem(c(richness = 1, endangered = 1, productivity = 1)) |>
+  add_linear_penalties(penalty = 1, data = fishing_01)
+
+plan_fishing <- solve(p_fishing, force = TRUE)
+```
+
+```{r}
+#| label: fishing-cost-compare
+
+# Compare the two plans: benefit held and fishing inside
+compare_plans <- list("All three" = all3, "All three + fishing penalty" = plan_fishing)
+
+lapply(compare_plans, \(sol) tibble::tibble(
+  richness_held     = share_held(sol, "richness"),
+  endangered_held   = share_held(sol, "endangered"),
+  productivity_held = share_held(sol, "productivity"),
+  fishing_inside    = global(sol * fishing_r, "sum", na.rm = TRUE)[[1]] / global(fishing_r, "sum", na.rm = TRUE)[[1]]
+)) |> bind_rows(.id = "plan") |> mutate(across(-plan, ~ round(.x, 2)))
+
+# Map: the all three plan with the fishing penalty
+plot(plan_fishing, col = c("grey90", "darkblue"), legend = FALSE,
+     main = "All three plan with fishing penalty, 30% of the high seas")
+plot(world, col = "grey70", border = "white", lwd = 0.3, add = TRUE)
+```

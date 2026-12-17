@@ -28,6 +28,8 @@ Our research will input the BBNJ area prioritization criteria into an optimizati
 
 By varying the prioritization criteria and weights, we will compare different scenarios for protection of the world's oceans. We aim to identify areas which appear to offer benefits across several protection criteria, and those that appear to carry significant importance for only one or a few criteria.
 
+All layers are put on one equal-area grid (World Mollweide, 100 km x 100 km cells) and clipped to the high seas. We then compare our plans with the real world: expert-identified Ecologically or Biologically Significant Marine Areas (EBSAs), existing MPAs, and fishing activity. We also test how the plan changes when heavily fished areas are penalised.
+
 Lastly, we will critically discuss where blind spots and injustices could arise from the available data and the optimization algorithm when they are applied in the context of ocean conservation.
 
 ## Data
@@ -37,9 +39,23 @@ Lastly, we will critically discuss where blind spots and injustices could arise 
 | Species occurrence and richness | [AquaMaps](https://www.aquamaps.org/) |
 | Endangered or threatened species | [IUCN Red List](https://www.iucnredlist.org/resources/spatial-data-download) |
 | Biological productivity (phytoplankton biomass) | [Bio-ORACLE](https://www.bio-oracle.org/index.php): assembled satellite-based and in situ measured data |
-| High seas locations | [Ocean Data Platform](https://app.hubocean.earth/catalog/dataset/1a277dbf-642a-464e-b8c7-a06b9faaa9b5) |
+| High seas locations | Marine Regions High Seas v2, via [Ocean Data Platform](https://app.hubocean.earth/catalog/dataset/1a277dbf-642a-464e-b8c7-a06b9faaa9b5) |
 
-Species richness data will be combined with mapping of sensitive ecosystems and areas requiring special attention, like fisheries or areas used by several different countries, which normally makes protection methods more complex.
+Our results are compared with:
+
+| Comparison | Source |
+|----|----|
+| EBSAs | [UNEP-WCMC](https://data-gis.unep-wcmc.org/portal/home/item.html?id=deb4e8c91e154601be4b640933eed8eb) |
+| Existing MPAs | [WDPA, Protected Planet](https://www.protectedplanet.net/en/data/wdpca?tab=WDPCA) |
+| Fishing activity | [Global Fishing Watch, AIS Apparent Fishing Effort v3](https://zenodo.org/records/14982712) |
+
+Raw data is not included in this repository due to file size and licence terms (IUCN, WDPA, Global Fishing Watch).
+
+## Repository Structure
+
+- `get_data/`: scripts that download and prepare each layer (`get_richness.qmd`, `get_endangered.qmd`, `get_productivity.qmd`)
+- `data/`: prepared layers on the common grid
+- `analysis.qmd`: optimization plans and comparisons
 
 ## Main Sources
 
